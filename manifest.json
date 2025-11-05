@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Media Finder & Downloader (Pentest)",
+  "version": "1.0",
+  "description": "Detects media on the current page and offers download options (only for accessible media).",
+  "permissions": [
+    "scripting",
+    "activeTab",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Find media on page"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

@@ -1,0 +1,21 @@
+:root {
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --muted: #666;
+  --accent: #7c3aed;
+  --danger: #d14343;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+}
+html,body { margin:0; padding:0; background:var(--bg); color:#111; width:360px; }
+#app { padding:12px; }
+h2 { margin:0 0 8px 0; font-size:16px; }
+#status { margin-bottom:8px; font-size:13px; color:var(--muted); }
+.media-card { background:var(--card); border-radius:8px; padding:8px; margin-bottom:8px; box-shadow:0 1px 2px rgba(0,0,0,0.06); display:flex; gap:8px; align-items:center; }
+.media-info { flex:1; min-width:0; }
+.media-title { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.media-sub { font-size:12px; color:var(--muted); margin-top:4px; }
+.btn { padding:6px 8px; border-radius:6px; border:0; cursor:pointer; font-size:13px; }
+.download { background:var(--accent); color:white; }
+.open { background:#eee; }
+.warn { color:var(--danger); font-size:12px; margin-top:6px; }
+small { color:var(--muted); }
