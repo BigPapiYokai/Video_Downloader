@@ -20,7 +20,6 @@ function sanitizeFilename(name) {
 }
 
 async function tryDownload(url, filename) {
-  // Try to fetch the resource as same-origin or CORS-enabled. If blocked, fallback to opening in new tab.
   try {
     statusEl.textContent = 'Fetching...';
     const resp = await fetch(url, { mode: 'cors' });
@@ -28,14 +27,11 @@ async function tryDownload(url, filename) {
     const blob = await resp.blob();
     const blobUrl = URL.createObjectURL(blob);
 
-    // Use chrome.downloads if available
     if (chrome && chrome.downloads && chrome.downloads.download) {
       chrome.downloads.download({ url: blobUrl, filename }, () => {
-        // cleanup after some delay
         setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
       });
     } else {
-      // fallback: create anchor and click
       const a = document.createElement('a');
       a.href = blobUrl; a.download = filename;
       document.body.appendChild(a);
@@ -45,7 +41,6 @@ async function tryDownload(url, filename) {
     }
     statusEl.textContent = 'Done';
   } catch (err) {
-    // CORS or other fetch error — fallback to opening the URL in a new tab for manual save
     statusEl.textContent = 'Couldn\'t fetch directly (CORS or protected). Opening in new tab...';
     window.open(url, '_blank');
     console.warn('Fetch/download failed:', err);
@@ -53,13 +48,16 @@ async function tryDownload(url, filename) {
   }
 }
 
-function makeCard(item) {
-  const title = item.filename || (item.src && item.src.split('/').pop()) || 'media';
-  const card = el('div', { class: 'media-card' },
+function makeCard(item, source = 'dom') {
+  // source: 'dom' or 'network'
+  const title = item.filename || (item.src && item.src.split('/').pop()) || (item.url && item.url.split('/').pop()) || 'media';
+  const src = item.src || item.url;
+  const card = el('div', { class: 'media-card', 'data-src': src },
     el('div', { class: 'media-info' },
       el('div', { class: 'media-title' }, title),
-      el('div', { class: 'media-sub' }, `${item.type || 'media'} — ${item.src}`),
-      item.note ? el('div', { class: 'warn' }, item.note) : null
+      el('div', { class: 'media-sub' }, `${source === 'network' ? 'network' : (item.type || 'media')} — ${src}`),
+      item.note ? el('div', { class: 'warn' }, item.note) : null,
+      source === 'network' ? el('div', { class: 'media-sub' }, `seen at: ${item.firstSeenAt || ''} tab: ${item.tabId ?? 'N/A'} status: ${item.statusCode ?? ''}`) : null
     ),
     el('div', {},
       el('button', { class: 'btn download' }, 'Download'),
@@ -70,47 +68,79 @@ function makeCard(item) {
   const [dlBtn, openBtn] = card.querySelectorAll('button');
   dlBtn.addEventListener('click', async () => {
     const safeName = sanitizeFilename(title);
-    await tryDownload(item.src, safeName);
+    await tryDownload(src, safeName);
   });
   openBtn.addEventListener('click', () => {
-    window.open(item.src, '_blank');
+    window.open(src, '_blank');
   });
 
   return card;
 }
 
-async function scanActiveTab() {
-  statusEl.textContent = 'Scanning page...';
-  listEl.innerHTML = '';
+function addIfNewAndRender(item, source = 'dom') {
+  const src = item.src || item.url;
+  if (!src) return false;
+  // Avoid duplicates
+  if (document.querySelector(`[data-src='${CSS.escape(src)}']`)) return false;
+  const card = makeCard(item, source);
+  listEl.appendChild(card);
+  return true;
+}
 
+// Listen for live messages from content script (DOM media)
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || !msg.action) return;
+  if (msg.action === 'newMedia') {
+    const data = msg.data || [];
+    let added = 0;
+    for (const item of data) {
+      if (addIfNewAndRender(item, 'dom')) added++;
+    }
+    const count = document.querySelectorAll('.media-card').length;
+    if (count) statusEl.textContent = `Found ${count} media item(s).`;
+    if (added && statusEl.textContent === 'Ready') statusEl.textContent = `Found ${count} media item(s).`;
+  } else if (msg.action === 'networkMedia') {
+    const item = msg.data;
+    if (addIfNewAndRender(item, 'network')) {
+      const count = document.querySelectorAll('.media-card').length;
+      statusEl.textContent = `Found ${count} media item(s).`;
+    }
+  }
+});
+
+// Request already-seen network entries from background on load
+function requestSeenNetwork() {
+  chrome.runtime.sendMessage({ action: 'getSeenNetworkMedia' }, (resp) => {
+    if (!resp || !resp.ok) return;
+    const data = resp.data || [];
+    let added = 0;
+    for (const item of data) {
+      if (addIfNewAndRender(item, 'network')) added++;
+    }
+    const count = document.querySelectorAll('.media-card').length;
+    if (count) statusEl.textContent = `Found ${count} media item(s).`;
+    else statusEl.textContent = 'Ready';
+  });
+}
+
+// Kick off initial scan (inject content script) and request network log
+(async () => {
   try {
-    // Execute content script function in the page context
+    statusEl.textContent = 'Scanning page...';
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) {
       statusEl.textContent = 'No active tab.';
       return;
     }
-    const results = await chrome.scripting.executeScript({
+    // inject content script to scan DOM and wire MutationObserver
+    await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       files: ['contentScript.js']
     });
-    // result is an array, last frame's return value is in results[0].result (or results[0].result)
-    const data = results?.[0]?.result || [];
-    if (!data || data.length === 0) {
-      statusEl.textContent = 'No accessible media detected on this page.';
-      return;
-    }
-    statusEl.textContent = `Found ${data.length} media item(s).`;
-    for (const item of data) {
-      const card = makeCard(item);
-      listEl.appendChild(card);
-    }
+    // request network history from background
+    requestSeenNetwork();
   } catch (err) {
     console.error(err);
-    statusEl.textContent = 'Error scanning page. See console for details.';
-    listEl.appendChild(el('div', { class: 'warn' }, String(err)));
+    statusEl.textContent = 'Error scanning page. See console.';
   }
-}
-
-// Kick off scan when popup opens
-scanActiveTab();
+})();
